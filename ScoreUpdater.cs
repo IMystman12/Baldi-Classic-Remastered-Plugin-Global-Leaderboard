@@ -37,6 +37,11 @@ public class ScoreUpdater : MonoBehaviour
             while (!task.IsCompleted && !task.IsCompletedSuccessfully)
             {
                 yield return task;
+                PrintBase($"Loading leaderboard {key}!");
+            }
+            if (task.Result.Error != null)
+            {
+                PrintBase($"GetLeaderboardAsync:{task.Result.Error.Error.ToString()}");
             }
             result = task.Result;
         }

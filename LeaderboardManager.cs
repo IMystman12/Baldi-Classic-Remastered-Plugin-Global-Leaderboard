@@ -8,7 +8,7 @@ using PlayFab;
 using PlayFab.ClientModels;
 using UnityEngine;
 
-[BepInPlugin("baldifull.global.leaderboard", "Baldi Full Plugin Global Leaderboard", "1.1")]
+[BepInPlugin("baldiclassic.global.leaderboard", "Baldi Classic Global Leaderboard", "1.0")]
 public class LeaderboardManager : BaseUnityPlugin
 {
     public static LeaderboardManager Instance => instance;
@@ -24,21 +24,52 @@ public class LeaderboardManager : BaseUnityPlugin
     {
         name = "";
         instance = this;
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("Baldifull TitleId")))
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("Baldi Classic TitleId")))
         {
-            Environment.SetEnvironmentVariable("Baldifull TitleId", "1DDBDA");
+            Environment.SetEnvironmentVariable("Baldi Classic TitleId", "153093");
         }
-        PlayFabSettings.staticSettings.TitleId = Environment.GetEnvironmentVariable("Baldifull TitleId");
+        PlayFabSettings.staticSettings.TitleId = Environment.GetEnvironmentVariable("Baldi Classic TitleId");
 
         log = Config.Bind<bool>(new BepInEx.Configuration.ConfigDefinition("", "Debug Log"), false).Value;
-        new Harmony("baldifull.global.leaderboard").PatchAll();
+        new Harmony("baldiclassic.global.leaderboard").PatchAll();
 
         StartCoroutine(Getter());
     }
-
     IEnumerator Getter()
     {
-        Stopwatch sw;
+        Stopwatch sw = Stopwatch.StartNew();
+
+        //login to server
+        using (var task = PlayFabClientAPI.LoginWithCustomIDAsync(new LoginWithCustomIDRequest() { CustomId = "Player", CreateAccount = true }))
+        {
+            while (!task.IsCompleted && !task.IsCompletedSuccessfully)
+            {
+                yield return task;
+            }
+            if (task.Result.Error != null)
+            {
+                PrintBase($"LoginWithCustomIDAsync:{task.Result.Error.Error.ToString()}");
+            }
+            else
+            {
+                playfabId = task.Result.Result.PlayFabId;
+            }
+        }
+
+        using (var task = PlayFabClientAPI.UpdateUserTitleDisplayNameAsync(new UpdateUserTitleDisplayNameRequest() { DisplayName = "Player" }))
+        {
+            while (!task.IsCompleted && !task.IsCompletedSuccessfully)
+            {
+                yield return task;
+            }
+            if (task.Result.Error != null)
+            {
+                PrintBase($"UpdateUserTitleDisplayNameAsync:{task.Result.Error.Error.ToString()}");
+            }
+        }
+
+        PrintBase($"Player logged successfully! Used Time:{sw.ElapsedMilliseconds}!");
+
         while (true)
         {
             while (!PlayFabClientAPI.IsClientLoggedIn() || requestSetter.Statistics.Count == 0)
@@ -53,12 +84,10 @@ public class LeaderboardManager : BaseUnityPlugin
             sw = Stopwatch.StartNew();
             using (var task = PlayFabClientAPI.UpdatePlayerStatisticsAsync(requestSetter))
             {
-                disposables.Add(task);
                 while (!task.IsCompleted && !task.IsCompletedSuccessfully)
                 {
                     yield return task;
                 }
-                disposables.Remove(task);
                 if (task.Result.Error != null)
                 {
                     PrintBase($"UpdatePlayerStatisticsAsync:{task.Result.Error.Error.ToString()}");
@@ -71,82 +100,13 @@ public class LeaderboardManager : BaseUnityPlugin
         }
     }
 
-    public void Logging(string displayName)
-    {
-        if (name != displayName)
-        {
-            name = displayName;
-
-            PrintBase($"Name:{name} is logging");
-
-            //PU:Previous User
-            //stop auto setter to set new one to PU
-            requestSetter.Statistics.Clear();
-            //stop PU logging
-            if (logger != null)
-            {
-                StopCoroutine(logger);
-            }
-
-            foreach (var item in disposables)
-            {
-                item?.Dispose();
-            }
-
-            //set up a new logger
-            logger = LoggerBase();
-            StartCoroutine(logger);
-        }
-    }
-    IEnumerator logger, uploader;
-    List<IDisposable> disposables = new List<IDisposable>();
+    IEnumerator uploader;
     public static void PrintBase(string logNew)
     {
         if (log)
         {
             UnityEngine.Debug.Log($"GLM:{logNew}");
         }
-    }
-    #endregion
-
-    #region"Logging"
-    IEnumerator LoggerBase()
-    {
-        Stopwatch sw = Stopwatch.StartNew();
-
-        //login to server
-        using (var task = PlayFabClientAPI.LoginWithCustomIDAsync(new LoginWithCustomIDRequest() { CustomId = name, CreateAccount = true }))
-        {
-            disposables.Add(task);
-            while (!task.IsCompleted && !task.IsCompletedSuccessfully)
-            {
-                yield return task;
-            }
-            disposables.Remove(task);
-            playfabId = task.Result.Result.PlayFabId;
-            if (task.Result.Error != null)
-            {
-                PrintBase($"LoginWithCustomIDAsync:{task.Result.Error.Error.ToString()}");
-            }
-        }
-
-        //set display name
-        using (var task = PlayFabClientAPI.UpdateUserTitleDisplayNameAsync(new UpdateUserTitleDisplayNameRequest() { DisplayName = name.Length < 3 ? $"{name}_{playfabId}" : name }))
-        {
-            disposables.Add(task);
-            while (!task.IsCompleted && !task.IsCompletedSuccessfully)
-            {
-                yield return task;
-            }
-            disposables.Remove(task);
-            if (task.Result.Error != null)
-            {
-                PrintBase($"UpdateUserTitleDisplayNameAsync:{task.Result.Error.Error.ToString()}");
-            }
-        }
-
-        UploadScore(HighScoreManager.Instance);
-        PrintBase($"Name:{name} logged successfully! Used Time:{sw.ElapsedMilliseconds} and I'm tring to UPLOADING scores this account!");
     }
     #endregion
 
@@ -168,55 +128,35 @@ public class LeaderboardManager : BaseUnityPlugin
             yield return null;
         }
 
-        MinigameName minigame;
-        int a = highScoreManager.tripNames.GetLength(0), b = highScoreManager.tripNames.GetLength(1), c;
-        for (int i = 0; i < a; i++)
+        requestSetter.Statistics.Clear();
+        int c = 0;
+        foreach (var item in highScoreManager.csd.classicScores)
         {
-            c = 0;
-            try
-            {
-                minigame = (MinigameName)i;
-                for (int j = 0; j < b; j++)
-                {
-                    if (highScoreManager.tripNames[i, j] == name)
-                    {
-                        c = Mathf.Max(c, highScoreManager.tripScores[i, j]);
-                    }
-                }
-                if (c > 0)
-                {
-                    requestSetter.Statistics.Add(new StatisticUpdate() { StatisticName = minigame.ToString(), Value = c });
-                }
-            }
-            catch
-            {
-                PrintBase($"Invaild Minigame_{i}");
-            }
+            c = Mathf.Max(item, c);
+        }
+        if (c != 0)
+        {
+            requestSetter.Statistics.Add(new StatisticUpdate() { StatisticName = "Classic", Value = c });
         }
 
-        List<string> ids = new List<string>();
-        foreach (var item in highScoreManager.endlessScores)
+        c = 0;
+        foreach (var item in highScoreManager.csd.partyScores)
         {
-            if (!string.IsNullOrEmpty(item.levelId) && !ids.Contains(item.levelId))
-            {
-                ids.Add(item.levelId);
-            }
+            c = Mathf.Max(item, c);
+        }
+        if (c != 0)
+        {
+            requestSetter.Statistics.Add(new StatisticUpdate() { StatisticName = "Party", Value = c });
         }
 
-        foreach (var item in ids)
+        c = 0;
+        foreach (var item in highScoreManager.csd.demoScores)
         {
-            c = 0;
-            foreach (var item1 in highScoreManager.GetSortedScoresForLevel(item))
-            {
-                if (item1.name == name)
-                {
-                    c = Mathf.Max(c, item1.score);
-                }
-            }
-            if (c > 0)
-            {
-                requestSetter.Statistics.Add(new StatisticUpdate() { StatisticName = item, Value = c });
-            }
+            c = Mathf.Max(item, c);
+        }
+        if (c != 0)
+        {
+            requestSetter.Statistics.Add(new StatisticUpdate() { StatisticName = "Demo", Value = c });
         }
     }
     #endregion

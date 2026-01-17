@@ -1,16 +1,22 @@
 
-using HarmonyLib;
-
 public class EndlessScoreUpdater : ScoreUpdater
 {
-    protected override string nameKey => field.GetValue<string>();
+    protected override string nameKey => k;
+    string k;
     EndlessMapOverview overview;
-    Traverse traverse, field;
-    public void Set(EndlessMapOverview overview)
+    public void Set(EndlessMapOverview overview, string scoreKey)
     {
+        if (scoreKey == "Glitch")
+        {
+            for (int i = 0; i < overview.listings.Length; i++)
+            {
+                overview.listings[i].name.color = UnityEngine.Color.black;
+                overview.listings[i].score.color = UnityEngine.Color.black;
+            }
+            return;
+        }
         this.overview = overview;
-        traverse = Traverse.Create(overview);
-        field = traverse.Field("levelId");
+        k = scoreKey;
         LoadScore();
     }
 
@@ -20,6 +26,8 @@ public class EndlessScoreUpdater : ScoreUpdater
         {
             overview.listings[i].name.text = "LOADING!";
             overview.listings[i].score.text = "99";
+            overview.listings[i].name.color = UnityEngine.Color.black;
+            overview.listings[i].score.color = UnityEngine.Color.black;
         }
     }
 
